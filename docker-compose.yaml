@@ -1,0 +1,105 @@
+services:
+
+  nginx:
+    build:
+      context: .
+      dockerfile: ./dockerize/nginx/Dockerfile
+      args:
+        - SELF_SIGNED_SERT:{SELF_SIGNED_SERT}
+    container_name: tofs_nginx
+    restart: unless-stopped
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./src:/var/www
+      - ./dockerize/nginx/sites-available/:/etc/nginx/sites-available/
+      - ./dockerize/nginx/ssl/:/etc/nginx/ssl/
+      - ./dockerize/nginx/nginx.conf:/etc/nginx/nginx.conf
+    networks:
+      app-network:
+        aliases:
+            - iconnect.loc
+    depends_on:
+      - mysql
+      - php-apache
+      - push-pull
+
+  php-apache:
+    container_name: tofs_php-apache
+    build:
+      context: .
+      dockerfile: ./dockerize/php-apache/Dockerfile
+      args:
+        - APP_ENV:{APP_ENV}
+    restart: unless-stopped
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    volumes:
+      - ./src:/var/www
+      - ./dockerize/php-apache/php/zbx-bitrix.ini:/usr/local/etc/php/conf.d/zbx-bitrix.ini
+      - ./dockerize/php-apache/apache/sites-available:/etc/apache2/sites-available
+      - ./dockerize/php-apache/php/xdebug.ini:/usr/local/etc/php/conf.d/xdebug.ini
+    networks:
+      - app-network
+    depends_on:
+      - mysql
+
+  mysql:
+    container_name: tofs_db
+    build:
+      context: .
+      dockerfile: ./dockerize/mysql/Dockerfile
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+    volumes:
+      - ./dbdata:/var/lib/mysql
+    networks:
+      - app-network
+
+  redis:
+    build:
+      context: .
+      dockerfile: ./dockerize/redis/Dockerfile
+    container_name: tofs_redis
+    restart: unless-stopped
+    ports:
+      - 6379:6379
+    volumes:
+      - ./redisdata:/data
+      - ./dockerize/redis/redis.conf:/etc/redis/redis.conf
+    networks:
+      - app-network
+
+  push-pull:
+    container_name: tofs_push-pull
+    build:
+      context: .
+      dockerfile: ./dockerize/push-pull/Dockerfile
+    environment:
+      - REDIS_HOST=${REDIS_HOST}
+      - SECURITY_KEY=${BX_PUSH_SECURITY_KEY}
+    restart: unless-stopped
+    networks:
+      - app-network
+
+  #Mail Service
+  mailhog:
+    image: mailhog/mailhog
+    container_name: tofs_mailhog
+    restart: unless-stopped
+    ports:
+      - "8025:8025"
+    networks:
+      - app-network
+
+#Networks
+networks:
+  app-network:
+    driver: bridge
